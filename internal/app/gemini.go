@@ -992,8 +992,8 @@ func streamGenerateOnce(prompt, latest string, mc ModelConfig, pending []pending
 					return err
 				}
 			}
-			// 出错话术在吐给客户端之前拦下，中断读取走下面的重试。
-			if failureReplyInLine(line) {
+			// 出错话术在吐给客户端之前拦下，中断读取走下面的重试（媒体生成任务不走此逻辑，由后台轮询判定）。
+			if mc.Tool == 0 && failureReplyInLine(line) {
 				return errUpstreamFailureReply
 			}
 			// 思考链先推完才轮到正文，所以先处理它，客户端拿到的顺序才对。
@@ -1135,8 +1135,8 @@ func streamGenerateOnce(prompt, latest string, mc ModelConfig, pending []pending
 			}
 			continue
 		}
-		// 非流式没有 lineCB，在这里补判出错话术。重试跟空响应同理：重发通常就好。
-		if hasFailureReply(string(raw)) {
+		// 非流式没有 lineCB，在这里补判出错话术。重试跟空响应同理：重发通常就好（媒体生成任务不走此逻辑）。
+		if mc.Tool == 0 && hasFailureReply(string(raw)) {
 			lastErr = errUpstreamFailureReply
 			if tracker.emitted != "" || rtracker.emitted != "" {
 				break
