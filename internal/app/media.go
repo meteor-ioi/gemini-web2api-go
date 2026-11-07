@@ -152,10 +152,10 @@ func fetchMediaArtifacts(tool int, raw, cid, rid, cookie, sapisid, xsrf, proxyUR
 		arts, err := fetchImageArtifacts(raw, cid, cookie, sapisid, xsrf, proxyURL, defaultMime, authuser)
 		return arts, "", err
 	}
-	// 音乐几乎立刻就绪，视频要生成几十秒到几分钟，所以视频轮询给足预算。
-	maxPolls, interval := 6, 2*time.Second
+	// 音乐耗时约 30-50 秒，视频耗时几十秒到几分钟，均给足充分等待预算。
+	maxPolls, interval := 30, 2*time.Second // 音乐给足 60 秒等待预算
 	if tool == toolVideo {
-		maxPolls, interval = 45, 8*time.Second // 约 6 分钟
+		maxPolls, interval = 45, 8*time.Second // 视频约 6 分钟
 	}
 	arts, rcid, err := fetchDownloadArtifacts(cid, rid, cookie, sapisid, xsrf, proxyURL, defaultMime, tool, maxPolls, interval, authuser)
 	if err != nil {
@@ -313,6 +313,9 @@ func fetchImageArtifacts(raw, cid, cookie, sapisid, xsrf, proxyURL, defaultMime 
 		}
 	}
 	if len(urls) == 0 {
+		if text := extractResponseText(raw); text != "" {
+			return nil, fmt.Errorf("Google 拒绝生成图片: %s", truncate(text, 150))
+		}
 		return nil, fmt.Errorf("响应里没有图片 CDN 链接")
 	}
 	var arts []MediaArtifact
@@ -435,32 +438,56 @@ func fetchDownloadArtifacts(cid, rid, cookie, sapisid, xsrf, proxyURL, defaultMi
 	var dlURLs []string
 	rcid := ""
 	for i := 0; i < maxPolls; i++ {
-		if body, err := pollHistoryRaw(cid, cookie, sapisid, xsrf, proxyURL, authuser); err == nil {
-			if rid != "" && tool == toolVideo {
-				// Only this request's turn; skip polls where it hasn't shown up yet.
-				// Video only: the turn layout was verified on video histories, music wasn't.
-				scoped, ok := historyTurn(body, rid)
-				if !ok {
-					time.Sleep(interval)
-					continue
-				}
+		body, err := pollHistoryRaw(cid, cookie, sapisid, xsrf, proxyURL, authuser)
+		if err != nil {
+			logf("[media] poll %d/%d (cid=%s) pollHistoryRaw err: %v", i+1, maxPolls, cid, err)
+			time.Sleep(interval)
+			continue
+		}
+		if rid != "" && tool == toolVideo {
+			// 优先隔离当前 turn；若 Google 结构变动未精确命中 rid，兜底使用全量 body 提取，防止假死。
+			if scoped, ok := historyTurn(body, rid); ok {
 				body = scoped
 			}
-			if m := rcidInTurnRe.FindString(body); m != "" {
-				rcid = m
+		}
+		if m := rcidInTurnRe.FindString(body); m != "" {
+			rcid = m
+		}
+		// Text-only refusal: Gemini answered (reply present) but never started the
+		// video/music tool, e.g. "I'm having a hard time fulfilling your request." Nothing
+		// will ever be generated, so fail fast with Gemini's own words instead of waiting to timeout.
+		if tool == toolVideo || tool == toolMusic {
+			if reply, ok := turnReplyText(body); ok && !strings.Contains(body, "video_generation") && !strings.Contains(body, "music_generation") {
+				toolName := "video"
+				errPrefix := errVideoRefused
+				if tool == toolMusic {
+					toolName = "music"
+					errPrefix = "music_refused"
+				}
+				return nil, rcid, fmt.Errorf("%s: Gemini declined to make this %s: %q (rephrase the prompt or check account permissions)", errPrefix, toolName, truncate(reply, 200))
 			}
-			// Text-only refusal: Gemini answered (reply present) but never started the
-			// video tool, e.g. "I'm having a hard time fulfilling your request." Nothing
-			// will ever be generated, so fail now with Gemini's own words.
-			if tool == toolVideo {
-				if reply, ok := turnReplyText(body); ok && !strings.Contains(body, "video_generation") {
-					return nil, rcid, fmt.Errorf("%s: Gemini declined to make this video: %q (rephrase the prompt; real-artist styles, copyrighted lyrics and violent wording are common triggers)", errVideoRefused, truncate(reply, 200))
+		}
+		if i == 0 {
+			logf("[media] poll 1 raw body (len=%d): %s", len(body), truncate(body, 500))
+		}
+		rawURLs := collectDownloadURLs(body)
+		if picked := pickResponseDataURLs(rawURLs); len(picked) > 0 {
+			logf("[media] poll %d/%d (cid=%s) 成功命中可下载产物: %v", i+1, maxPolls, cid, picked)
+			dlURLs = picked
+			break
+		}
+		if len(rawURLs) > 0 {
+			logf("[media] poll %d/%d (cid=%s) 发现 %d 条候选 URL 但未通过 response_data 校验: %v", i+1, maxPolls, cid, len(rawURLs), rawURLs)
+		} else if i%5 == 0 || i == maxPolls-1 {
+			allURLs := regexp.MustCompile(`https?://[^\s"'\\]+`).FindAllString(body, -1)
+			var candidates []string
+			for _, u := range allURLs {
+				if strings.Contains(u, "google") || strings.Contains(u, "content") || strings.Contains(u, "download") {
+					candidates = append(candidates, truncate(u, 70))
 				}
 			}
-			if picked := pickResponseDataURLs(collectDownloadURLs(body)); len(picked) > 0 {
-				dlURLs = picked
-				break
-			}
+			logf("[media] poll %d/%d (cid=%s tool=%d bodyLen=%d candidates=%v)", i+1, maxPolls, cid, tool, len(body), candidates)
+		}
 			// 视频被内容政策拒时 hNvQHb 里是「I can't generate that video」，别干等到超时。
 			if strings.Contains(body, "can't generate that video") {
 				return nil, rcid, fmt.Errorf("视频被内容政策拒绝（换个 prompt 再试）")
@@ -479,7 +506,6 @@ func fetchDownloadArtifacts(cid, rid, cookie, sapisid, xsrf, proxyURL, defaultMi
 				}
 				return nil, rcid, &videoQuotaError{ResetAt: reset}
 			}
-		}
 		time.Sleep(interval)
 	}
 	if len(dlURLs) == 0 {
