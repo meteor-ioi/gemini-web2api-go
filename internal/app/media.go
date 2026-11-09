@@ -456,15 +456,13 @@ func fetchDownloadArtifacts(cid, rid, cookie, sapisid, xsrf, proxyURL, defaultMi
 		// Text-only refusal: Gemini answered (reply present) but never started the
 		// video/music tool, e.g. "I'm having a hard time fulfilling your request." Nothing
 		// will ever be generated, so fail fast with Gemini's own words instead of waiting to timeout.
-		if tool == toolVideo || tool == toolMusic {
-			if reply, ok := turnReplyText(body); ok && !strings.Contains(body, "video_generation") && !strings.Contains(body, "music_generation") {
-				toolName := "video"
-				errPrefix := errVideoRefused
-				if tool == toolMusic {
-					toolName = "music"
-					errPrefix = "music_refused"
-				}
-				return nil, rcid, fmt.Errorf("%s: Gemini declined to make this %s: %q (rephrase the prompt or check account permissions)", errPrefix, toolName, truncate(reply, 200))
+		if tool == toolVideo {
+			if reply, ok := turnReplyText(body); ok && !strings.Contains(body, "video_generation") {
+				return nil, rcid, fmt.Errorf("%s: Gemini declined to make this video: %q (rephrase the prompt; real-artist styles, copyrighted lyrics and violent wording are common triggers)", errVideoRefused, truncate(reply, 200))
+			}
+		} else if tool == toolMusic {
+			if reply, ok := turnReplyText(body); ok && !strings.Contains(body, "generated_music_content") && !strings.Contains(body, "music_generation") && !strings.Contains(body, "contribution.usercontent.google.com/download") {
+				return nil, rcid, fmt.Errorf("music_refused: Gemini declined to make this music: %q (rephrase the prompt or check account permissions)", truncate(reply, 200))
 			}
 		}
 		if i == 0 {
