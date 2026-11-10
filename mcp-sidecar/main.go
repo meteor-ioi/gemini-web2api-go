@@ -24,7 +24,7 @@ func main() {
 		Addr:         cfg.Port,
 		Handler:      srv.routes(),
 		ReadTimeout:  60 * time.Second,
-		WriteTimeout: 180 * time.Second,
+		WriteTimeout: 900 * time.Second,
 	}
 
 	fmt.Println("================================================================")

@@ -33,7 +33,7 @@ func newHandlerManager(cfg *Config, mc *MediaCache) *HandlerManager {
 	return &HandlerManager{
 		cfg:          cfg,
 		mediaCache:   mc,
-		httpClient:   &http.Client{Timeout: 180 * time.Second},
+		httpClient:   &http.Client{Timeout: 900 * time.Second},
 		musicJobs:    newMusicJobManager(cfg, mc),
 		cachedVideos: make(map[string]*MediaItem),
 	}
@@ -195,7 +195,7 @@ func newMusicJobManager(cfg *Config, mc *MediaCache) *MusicJobManager {
 	return &MusicJobManager{
 		cfg:        cfg,
 		mediaCache: mc,
-		httpClient: &http.Client{Timeout: 180 * time.Second},
+		httpClient: &http.Client{Timeout: 900 * time.Second},
 		jobs:       make(map[string]*MusicJob),
 	}
 }
