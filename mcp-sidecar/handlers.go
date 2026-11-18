@@ -101,7 +101,36 @@ func (hm *HandlerManager) handleWebSearch(query string) (string, error) {
 
 // ---------------------- 2. 生图处理 (generate_image) ----------------------
 
-func (hm *HandlerManager) handleGenerateImage(prompt string, refs []string, baseURL string) (map[string]interface{}, error) {
+var hdPromptRegex = regexp.MustCompile(`(?i)(?:高清|超清|超高清|原画|高画质|高分辨率|\b(?:hd|uhd|4k|8k|2\.7k|high[- ]res|high[- ]resolution|high[- ]def|high[- ]definition|upscale|upscaled)\b)`)
+
+func isHDRequested(args map[string]interface{}, prompt string) bool {
+	if args != nil {
+		for _, key := range []string{"high_quality", "hd", "upscale"} {
+			if val, ok := args[key]; ok {
+				switch v := val.(type) {
+				case bool:
+					if v {
+						return true
+					}
+				case string:
+					vLower := strings.ToLower(strings.TrimSpace(v))
+					if vLower == "true" || vLower == "1" || vLower == "yes" {
+						return true
+					}
+				}
+			}
+		}
+		if q, ok := args["quality"].(string); ok {
+			qLower := strings.ToLower(strings.TrimSpace(q))
+			if qLower == "hd" || qLower == "high" || qLower == "2.7k" || qLower == "4k" {
+				return true
+			}
+		}
+	}
+	return hdPromptRegex.MatchString(prompt)
+}
+
+func (hm *HandlerManager) handleGenerateImage(prompt string, refs []string, baseURL string, isHD bool) (map[string]interface{}, error) {
 	// 构建发往主网关 OpenAI 兼容接口的 Messages
 	var userContent []interface{}
 	userContent = append(userContent, map[string]interface{}{
@@ -122,8 +151,14 @@ func (hm *HandlerManager) handleGenerateImage(prompt string, refs []string, base
 		})
 	}
 
+	model := "gemini-image"
+	if isHD {
+		model = "gemini-image-hd"
+	}
+
 	chatReq := map[string]interface{}{
-		"model": "gemini-image",
+		"model":   model,
+		"upscale": isHD,
 		"messages": []map[string]interface{}{
 			{
 				"role":    "user",
@@ -148,9 +183,18 @@ func (hm *HandlerManager) handleGenerateImage(prompt string, refs []string, base
 		return nil, fmt.Errorf("failed to cache generated image: %w", err)
 	}
 
+	quality := "standard"
+	resolution := "standard (fast)"
+	if isHD {
+		quality = "hd"
+		resolution = "2.7K HD (upscaled)"
+	}
+
 	shortURL := fmt.Sprintf("%s/media/%s", baseURL, item.FileName)
 	result := map[string]interface{}{
 		"status":       "completed",
+		"quality":      quality,
+		"resolution":   resolution,
 		"url":          shortURL,
 		"image_url":    shortURL,
 		"content_url":  shortURL,
@@ -466,6 +510,13 @@ func (hm *HandlerManager) callUpstreamChat(reqData map[string]interface{}) (stri
 	req.Header.Set("Content-Type", "application/json")
 	if hm.cfg.APIKey != "" {
 		req.Header.Set("Authorization", "Bearer "+hm.cfg.APIKey)
+	}
+	if upscale, ok := reqData["upscale"].(bool); ok {
+		if upscale {
+			req.Header.Set("X-Image-Upscale", "true")
+		} else {
+			req.Header.Set("X-Image-Upscale", "false")
+		}
 	}
 
 	resp, err := hm.httpClient.Do(req)

@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"regexp"
 	"strings"
 )
 
@@ -19,8 +20,9 @@ func generateImageToolDef() map[string]interface{} {
 	return map[string]interface{}{
 		"name": "generate_image",
 		"description": "Generate an image with Google Gemini (Nano Banana). Optionally pass " +
-			"reference images to edit or restyle. The image is attached to the result; " +
-			"don't repeat or re-describe it.",
+			"reference images to edit or restyle. Defaults to standard resolution (fast). " +
+			"Set high_quality=true or include HD keywords in prompt for 2.7K upscaled images. " +
+			"The image is attached to the result; don't repeat or re-describe it.",
 		"inputSchema": map[string]interface{}{
 			"type": "object",
 			"properties": map[string]interface{}{
@@ -33,10 +35,47 @@ func generateImageToolDef() map[string]interface{} {
 					"items":       map[string]interface{}{"type": "string"},
 					"description": "Optional reference images: data: URLs or http(s) links.",
 				},
+				"high_quality": map[string]interface{}{
+					"type":        "boolean",
+					"description": "Whether to generate a high-definition (2.7K HD upscaled) image. Default is false (fast standard resolution).",
+				},
+				"hd": map[string]interface{}{
+					"type":        "boolean",
+					"description": "Alias for high_quality.",
+				},
 			},
 			"required": []interface{}{"prompt"},
 		},
 	}
+}
+
+var hdPromptRegex = regexp.MustCompile(`(?i)(?:高清|超清|超高清|原画|高画质|高分辨率|\b(?:hd|uhd|4k|8k|2\.7k|high[- ]res|high[- ]resolution|high[- ]def|high[- ]definition|upscale|upscaled)\b)`)
+
+func isMCPImageHD(args map[string]interface{}, prompt string) bool {
+	if args != nil {
+		for _, key := range []string{"high_quality", "hd", "upscale"} {
+			if val, ok := args[key]; ok {
+				switch v := val.(type) {
+				case bool:
+					if v {
+						return true
+					}
+				case string:
+					vLower := strings.ToLower(strings.TrimSpace(v))
+					if vLower == "true" || vLower == "1" || vLower == "yes" {
+						return true
+					}
+				}
+			}
+		}
+		if q, ok := args["quality"].(string); ok {
+			qLower := strings.ToLower(strings.TrimSpace(q))
+			if qLower == "hd" || qLower == "high" || qLower == "2.7k" || qLower == "4k" {
+				return true
+			}
+		}
+	}
+	return hdPromptRegex.MatchString(prompt)
 }
 
 func generateMusicToolDef() map[string]interface{} {

@@ -204,7 +204,8 @@ func (s *Server) executeTool(name string, args map[string]interface{}, baseURL s
 			return nil, fmt.Errorf("prompt cannot be empty")
 		}
 		refs := extractImageRefs(args)
-		data, err := s.handlers.handleGenerateImage(prompt, refs, baseURL)
+		isHD := isHDRequested(args, prompt)
+		data, err := s.handlers.handleGenerateImage(prompt, refs, baseURL, isHD)
 		if err != nil {
 			return nil, err
 		}

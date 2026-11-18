@@ -160,6 +160,8 @@ func dispatchMCP(req *rpcRequest) *rpcResponse {
 			model, refs := "gemini-image", mcpStrings(p.Arguments["image_urls"])
 			if p.Name == "generate_music" {
 				model, refs = "gemini-music", nil
+			} else if isMCPImageHD(p.Arguments, prompt) {
+				model = "gemini-image-hd"
 			}
 			result, err := mcpGenerateMedia(model, prompt, refs)
 			if err != nil {

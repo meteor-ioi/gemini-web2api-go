@@ -134,15 +134,21 @@ func filterDownloadCookies(cookie string) string {
 // (video extension) the history also holds earlier turns' videos, which must not be
 // mistaken for this one. Returns the turn's response-candidate id (rcid) as well,
 // which is needed to continue the conversation again.
-func fetchMediaArtifacts(tool int, raw, cid, rid, cookie, sapisid, xsrf, proxyURL, defaultMime string, authuser int) ([]MediaArtifact, string, error) {
+func fetchMediaArtifacts(tool int, raw, cid, rid, cookie, sapisid, xsrf, proxyURL, defaultMime string, authuser int, upscaleOverride int) ([]MediaArtifact, string, error) {
 	if tool == toolImage {
 		// 上游把这次请求转成了异步动图：成品不在生成响应里，要轮询会话历史。
 		if gifJobQueued(raw) {
 			arts, err := fetchGIFArtifacts(cid, rid, cookie, sapisid, xsrf, proxyURL, authuser)
 			return arts, "", err
 		}
-		// 放大（#62）失败一律退回原来的下载，不重新生成。
-		if rtCfg().ImageUpscale && xsrf != "" {
+		// 放大（#62）按 upscaleOverride 或全局配置决定：1=强制放大, -1=强制不放大, 0=使用全局配置
+		shouldUpscale := rtCfg().ImageUpscale
+		if upscaleOverride > 0 {
+			shouldUpscale = true
+		} else if upscaleOverride < 0 {
+			shouldUpscale = false
+		}
+		if shouldUpscale && xsrf != "" {
 			arts, err := fetchUpscaledImages(raw, cid, rid, cookie, sapisid, xsrf, proxyURL, defaultMime, authuser)
 			if err == nil && len(arts) > 0 {
 				return arts, "", nil
@@ -1034,7 +1040,7 @@ func fetchUnrequestedMedia(mc ModelConfig, res *StreamResult, cookie, sapisid, x
 		cid = extractConversationID(res.Raw)
 	}
 	logf("[media] 请求的是 %s，上游切到了 %s，取回它生成的产物", mc.Upstream, res.UpstreamModel)
-	arts, _, err := fetchMediaArtifacts(tool, res.Raw, cid, rid, cookie, sapisid, xsrf, proxyURL, mime, authuser)
+	arts, _, err := fetchMediaArtifacts(tool, res.Raw, cid, rid, cookie, sapisid, xsrf, proxyURL, mime, authuser, mc.ImageUpscale)
 	if err != nil {
 		logf("[media] 取回产物失败: %v", err)
 		res.MediaErr = err

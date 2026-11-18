@@ -279,6 +279,23 @@ func handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 	}
 	modelCfg = withThinking(modelName, modelCfg, effortThinking(getStr(req, "reasoning_effort")))
 
+	if h := r.Header.Get("X-Image-Upscale"); h != "" {
+		if h == "true" || h == "1" {
+			modelCfg.ImageUpscale = 1
+		} else if h == "false" || h == "0" {
+			modelCfg.ImageUpscale = -1
+		}
+	}
+	if u, ok := req["upscale"]; ok {
+		if ub, ok := u.(bool); ok {
+			if ub {
+				modelCfg.ImageUpscale = 1
+			} else {
+				modelCfg.ImageUpscale = -1
+			}
+		}
+	}
+
 	messagesRaw, _ := req["messages"].([]interface{})
 	var messages []map[string]interface{}
 	for _, m := range messagesRaw {
@@ -516,6 +533,23 @@ func handleResponses(w http.ResponseWriter, r *http.Request) {
 	}
 	if rp, ok := req["reasoning"].(map[string]interface{}); ok {
 		modelCfg = withThinking(modelName, modelCfg, effortThinking(getStr(rp, "effort")))
+	}
+
+	if h := r.Header.Get("X-Image-Upscale"); h != "" {
+		if h == "true" || h == "1" {
+			modelCfg.ImageUpscale = 1
+		} else if h == "false" || h == "0" {
+			modelCfg.ImageUpscale = -1
+		}
+	}
+	if u, ok := req["upscale"]; ok {
+		if ub, ok := u.(bool); ok {
+			if ub {
+				modelCfg.ImageUpscale = 1
+			} else {
+				modelCfg.ImageUpscale = -1
+			}
+		}
 	}
 
 	messages := responsesToMessages(req)

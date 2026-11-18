@@ -145,3 +145,94 @@ func TestExtractImageRefs(t *testing.T) {
 		t.Errorf("Expected 2 URLs extracted, got %v", refs2)
 	}
 }
+
+func TestIsHDRequested(t *testing.T) {
+	tests := []struct {
+		name   string
+		args   map[string]interface{}
+		prompt string
+		want   bool
+	}{
+		{
+			name:   "default standard prompt",
+			args:   map[string]interface{}{},
+			prompt: "a cute orange cat sitting on a rug",
+			want:   false,
+		},
+		{
+			name:   "chinese standard prompt",
+			args:   map[string]interface{}{},
+			prompt: "一只可爱的小猫咪在草地上玩耍",
+			want:   false,
+		},
+		{
+			name:   "arg high_quality true",
+			args:   map[string]interface{}{"high_quality": true},
+			prompt: "a cute orange cat",
+			want:   true,
+		},
+		{
+			name:   "arg hd true",
+			args:   map[string]interface{}{"hd": true},
+			prompt: "a cute orange cat",
+			want:   true,
+		},
+		{
+			name:   "arg upscale true string",
+			args:   map[string]interface{}{"upscale": "true"},
+			prompt: "a cute orange cat",
+			want:   true,
+		},
+		{
+			name:   "arg quality hd",
+			args:   map[string]interface{}{"quality": "hd"},
+			prompt: "a cute orange cat",
+			want:   true,
+		},
+		{
+			name:   "prompt with 高清",
+			args:   map[string]interface{}{},
+			prompt: "画一张赛博朋克城市的高清壁纸",
+			want:   true,
+		},
+		{
+			name:   "prompt with 超清",
+			args:   map[string]interface{}{},
+			prompt: "超清逼真的风景照，日出雪山",
+			want:   true,
+		},
+		{
+			name:   "prompt with 4K",
+			args:   map[string]interface{}{},
+			prompt: "futuristic spaceship in deep space, 4k resolution",
+			want:   true,
+		},
+		{
+			name:   "prompt with 2.7K",
+			args:   map[string]interface{}{},
+			prompt: "mountain landscape 2.7k",
+			want:   true,
+		},
+		{
+			name:   "prompt with word containing hd (shadow, dashboard) should NOT trigger HD",
+			args:   map[string]interface{}{},
+			prompt: "a car with an advanced dashboard casting a long shadow",
+			want:   false,
+		},
+		{
+			name:   "prompt with standalone hd",
+			args:   map[string]interface{}{},
+			prompt: "a stunning portrait, hd",
+			want:   true,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got := isHDRequested(tc.args, tc.prompt)
+			if got != tc.want {
+				t.Errorf("isHDRequested(%v, %q) = %v; want %v", tc.args, tc.prompt, got, tc.want)
+			}
+		})
+	}
+}

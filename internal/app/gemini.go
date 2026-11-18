@@ -119,6 +119,8 @@ type ModelConfig struct {
 	// Cont, when set, sends this request as the next turn of an existing Gemini
 	// conversation (used for video extension: "reply to the video").
 	Cont *ConvRef
+	// ImageUpscale controls image upscaling: 1 = force 2.7K HD upscale, -1 = force standard fast resolution, 0 = follow rtCfg().ImageUpscale.
+	ImageUpscale int
 }
 
 // wireMode 返回实际发出去的 mode（inner[79] / 模型 header 下标 14）：匿名且配了 AnonMode 时用它。
@@ -199,8 +201,9 @@ var Models = map[string]ModelConfig{
 
 	// 媒体生成。inner[49] 一填，服务端换后端模型出图/出乐；产物走 hNvQHb + 下载 host
 	// 取回，以 base64 data URL 塞进 content 返回。都要登录态，没 cookie 时不暴露。
-	"gemini-image": {HexID: hexFlash36, Mode: 1, Tool: toolImage, Desc: "Image generation (Nano Banana); returns a base64 data URL; needs a signed-in cookie"},
-	"gemini-music": {HexID: hexFlash36, Mode: 1, Tool: toolMusic, Desc: "Music generation (Lyria, ~30s); returns a base64 data URL; needs a signed-in cookie"},
+	"gemini-image":    {HexID: hexFlash36, Mode: 1, Tool: toolImage, Desc: "Image generation (Nano Banana); returns standard resolution; needs a signed-in cookie"},
+	"gemini-image-hd": {HexID: hexFlash36, Mode: 1, Tool: toolImage, ImageUpscale: 1, Desc: "Image generation (Nano Banana) with 2.7K HD upscaling; needs a signed-in cookie"},
+	"gemini-music":    {HexID: hexFlash36, Mode: 1, Tool: toolMusic, Desc: "Music generation (Lyria, ~30s); returns a base64 data URL; needs a signed-in cookie"},
 	// 动图：生图工具 + 选项 64，上游走视频那条异步链路，成品在 hNvQHb 里（见 fetchGIFArtifacts）。
 	"gemini-gif":   {HexID: hexFlash36, Mode: 1, Tool: toolImage, ToolOption: toolOptionGIF, Desc: "Animated GIF generation (async, ~30-60s, 640x360); returns a base64 data URL; needs a signed-in cookie (verified on a paid account)"},
 	"gemini-video": {HexID: hexFlash36, Mode: 1, Tool: toolVideo, Desc: "Video generation (Veo, async); returns a base64 data URL; needs a signed-in cookie (usually a paid account)"},
@@ -1186,7 +1189,7 @@ func streamGenerateOnce(prompt, latest string, mc ModelConfig, pending []pending
 			if aerr == nil {
 				arts, rcid, aerr = fetchMediaArtifacts(
 					mc.Tool, string(raw), cid, rid,
-					cookieStr, sapisid, xsrfToken, proxyURL, mime, authUser)
+					cookieStr, sapisid, xsrfToken, proxyURL, mime, authUser, mc.ImageUpscale)
 			}
 			result.ConvRCID = rcid
 			if aerr != nil {

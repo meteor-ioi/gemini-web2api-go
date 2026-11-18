@@ -35,8 +35,10 @@ func webSearchToolDef() map[string]interface{} {
 func generateImageToolDef() map[string]interface{} {
 	return map[string]interface{}{
 		"name": "generate_image",
-		"description": "Generate high-quality images using Gemini's image generation engine (Nano Banana). " +
+		"description": "Generate images using Gemini's image generation engine (Nano Banana). " +
 			"Returns clean lightweight HTTP image URLs instead of heavy base64 strings to protect context. " +
+			"By default returns standard resolution quickly (in 2-4 seconds). " +
+			"When high_quality=true or HD keywords (高清, 超清, 4K, 2.7K, etc.) are present in prompt, returns 2.7K HD upscaled images. " +
 			"Supports text-to-image and image-to-image (with optional reference images to edit, restyle, or blend).",
 		"inputSchema": map[string]interface{}{
 			"type": "object",
@@ -53,6 +55,14 @@ func generateImageToolDef() map[string]interface{} {
 				"image_url": map[string]interface{}{
 					"type":        "string",
 					"description": "Optional single reference image URL (compatibility alias for image_urls).",
+				},
+				"high_quality": map[string]interface{}{
+					"type":        "boolean",
+					"description": "Whether to generate a high-definition (2.7K HD upscaled) image. Default is false (fast standard resolution). Set to true when high resolution or 4K/2.7K quality is needed.",
+				},
+				"hd": map[string]interface{}{
+					"type":        "boolean",
+					"description": "Alias for high_quality.",
 				},
 			},
 			"required": []interface{}{"prompt"},
