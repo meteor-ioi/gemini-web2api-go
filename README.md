@@ -164,6 +164,31 @@ go build -o gemini-web2api-go .
 
 改了代码想用容器跑，把 `docker-compose.yml` 里 `build:` 那两行的注释去掉，再 `docker compose up -d --build`。
 
+### 定制分支更新与 VPS 自动部署
+
+个人 Fork（`meteor-ioi/gemini-web2api-go`）在 `upstream-clean` 分支维护定制能力，已通过 [`.github/workflows/docker.yml`](.github/workflows/docker.yml) 打通 **GHCR 双镜像自动构建**（同时构建 `ghcr.io/meteor-ioi/gemini-web2api-go:latest` 与 `ghcr.io/meteor-ioi/gemini-mcp-sidecar:latest`）。
+
+1. **同步上游并推送触发构建**（本地仓库）：
+
+   ```bash
+   git fetch upstream
+   git branch backup-before-v<version>   # 变基前先留备份分支
+   git rebase upstream/main
+   git push --force-with-lease origin upstream-clean:main
+   ```
+
+   推送到 `origin/main` 后会自动触发 GitHub Actions 构建并推送双镜像（若 Fork 仓库首次启用 Actions 未自动触发，可执行 `gh workflow run docker.yml --ref main`）。
+
+2. **服务器拉取更新并重启**（`gcp-vps` 的 `/root/gemini-web2api-go`）：
+
+   ```bash
+   cd /root/gemini-web2api-go
+   docker compose pull && docker compose up -d
+   # 或一条命令：docker compose up -d --pull always
+   ```
+
+   > 注意：直接执行 `docker compose up` 在本地已有 `:latest` 镜像时不会主动检查远端新层，更新时务必带上 `pull` 或 `--pull always`。
+
 启动后会看到 banner：
 
 ```
