@@ -448,6 +448,11 @@ func handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if res != nil && res.UpscaleID != "" {
+		w.Header().Set("X-Image-Upscale-Id", res.UpscaleID)
+		w.Header().Set("Access-Control-Expose-Headers", "X-Image-Upscale-Id")
+	}
+
 	writeJSON(w, 200, map[string]interface{}{
 		"id":      cid,
 		"object":  "chat.completion",
@@ -831,6 +836,11 @@ func handleResponses(w http.ResponseWriter, r *http.Request) {
 			"response": respObj,
 		})
 		return
+	}
+
+	if res != nil && res.UpscaleID != "" {
+		w.Header().Set("X-Image-Upscale-Id", res.UpscaleID)
+		w.Header().Set("Access-Control-Expose-Headers", "X-Image-Upscale-Id")
 	}
 
 	writeJSON(w, 200, map[string]interface{}{

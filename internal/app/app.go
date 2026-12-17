@@ -120,6 +120,7 @@ func Run() {
 	// /v1/videos —— OpenAI(Sora) 形状的异步视频生成。POST 建任务，GET 轮询，GET .../content 下 MP4。
 	mux.HandleFunc("/v1/videos", requireAPIKey(handleCreateVideo))
 	mux.HandleFunc("/v1/videos/", requireAPIKey(handleVideoItem))
+	mux.HandleFunc("/v1/images/upscale/", requireAPIKey(handleImageUpscale))
 	// Google 原生 Gemini API 形状（/v1beta/models/{model}:generateContent 等），给 Google SDK
 	// 和网关的 Google provider 用。翻译层在 gemini_api.go，底下跟 OpenAI 接口同一条链。
 	mux.HandleFunc("/v1beta/models", requireAPIKey(handleGeminiModels))

@@ -134,29 +134,38 @@ func filterDownloadCookies(cookie string) string {
 // (video extension) the history also holds earlier turns' videos, which must not be
 // mistaken for this one. Returns the turn's response-candidate id (rcid) as well,
 // which is needed to continue the conversation again.
+func shouldUpscaleImage(upscaleOverride int) bool {
+	if upscaleOverride > 0 {
+		return true
+	}
+	if upscaleOverride < 0 {
+		return false
+	}
+	return rtCfg().ImageUpscale
+}
+
 func fetchMediaArtifacts(tool int, raw, cid, rid, cookie, sapisid, xsrf, proxyURL, defaultMime string, authuser int, upscaleOverride int) ([]MediaArtifact, string, error) {
+	arts, rcid, _, err := fetchMediaArtifactsWithMeta(tool, raw, cid, rid, cookie, sapisid, xsrf, proxyURL, defaultMime, authuser, upscaleOverride)
+	return arts, rcid, err
+}
+
+func fetchMediaArtifactsWithMeta(tool int, raw, cid, rid, cookie, sapisid, xsrf, proxyURL, defaultMime string, authuser int, upscaleOverride int) ([]MediaArtifact, string, bool, error) {
 	if tool == toolImage {
 		// 上游把这次请求转成了异步动图：成品不在生成响应里，要轮询会话历史。
 		if gifJobQueued(raw) {
 			arts, err := fetchGIFArtifacts(cid, rid, cookie, sapisid, xsrf, proxyURL, authuser)
-			return arts, "", err
+			return arts, "", false, err
 		}
 		// 放大（#62）按 upscaleOverride 或全局配置决定：1=强制放大, -1=强制不放大, 0=使用全局配置
-		shouldUpscale := rtCfg().ImageUpscale
-		if upscaleOverride > 0 {
-			shouldUpscale = true
-		} else if upscaleOverride < 0 {
-			shouldUpscale = false
-		}
-		if shouldUpscale && xsrf != "" {
+		if shouldUpscaleImage(upscaleOverride) && xsrf != "" {
 			arts, err := fetchUpscaledImages(raw, cid, rid, cookie, sapisid, xsrf, proxyURL, defaultMime, authuser)
 			if err == nil && len(arts) > 0 {
-				return arts, "", nil
+				return arts, "", true, nil
 			}
 			logf("[upscale] 放大失败，改下原图: %v", err)
 		}
 		arts, err := fetchImageArtifacts(raw, cid, cookie, sapisid, xsrf, proxyURL, defaultMime, authuser)
-		return arts, "", err
+		return arts, "", false, err
 	}
 	// 音乐耗时约 30-50 秒，视频耗时几十秒到几分钟，均给足充分等待预算。
 	maxPolls, interval := 30, 2*time.Second // 音乐给足 60 秒等待预算
@@ -165,7 +174,7 @@ func fetchMediaArtifacts(tool int, raw, cid, rid, cookie, sapisid, xsrf, proxyUR
 	}
 	arts, rcid, err := fetchDownloadArtifacts(cid, rid, cookie, sapisid, xsrf, proxyURL, defaultMime, tool, maxPolls, interval, authuser)
 	if err != nil {
-		return arts, rcid, err
+		return arts, rcid, false, err
 	}
 	// 视频一次请求 hNvQHb 里会挂多份下载链。Measured: one is the bare MP4 and the
 	// other is a protobuf envelope (prompt + the same MP4 + a timestamp string) that is
@@ -174,7 +183,7 @@ func fetchMediaArtifacts(tool int, raw, cid, rid, cookie, sapisid, xsrf, proxyUR
 	if tool == toolVideo && len(arts) > 0 {
 		arts = []MediaArtifact{pickVideoArtifact(arts)}
 	}
-	return arts, rcid, nil
+	return arts, rcid, false, nil
 }
 
 // errVideoQuota prefixes the error when an account's daily video limit is used up;

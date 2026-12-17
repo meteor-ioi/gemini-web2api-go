@@ -394,7 +394,9 @@ type StreamResult struct {
 	Artifacts []MediaArtifact
 	// MediaErr 记媒体产物取回失败的原因：生成本身 200 了、但走 hNvQHb / 下载那步挂了。
 	// 调用方据此报错，而不是返回一个只有文字没有图的「半成功」。
-	MediaErr error
+	MediaErr  error
+	UpscaleID string
+	Upscaled  bool
 }
 
 // RateLimitError 表示所有 IP slot 都达到了限流上限。
@@ -1185,19 +1187,27 @@ func streamGenerateOnce(prompt, latest string, mc ModelConfig, pending []pending
 			result.ConvCID, result.ConvRID = cid, rid
 			var arts []MediaArtifact
 			var rcid string
+			var upscaled bool
 			aerr := gifBlockedByTempChat(mc.Tool, tempChatHolds, string(raw))
 			if aerr == nil {
-				arts, rcid, aerr = fetchMediaArtifacts(
+				arts, rcid, upscaled, aerr = fetchMediaArtifactsWithMeta(
 					mc.Tool, string(raw), cid, rid,
 					cookieStr, sapisid, xsrfToken, proxyURL, mime, authUser, mc.ImageUpscale)
 			}
 			result.ConvRCID = rcid
+			result.Upscaled = upscaled
 			if aerr != nil {
 				logf("[media] 取回产物失败: %v", aerr)
 				result.MediaErr = aerr
 			} else {
 				result.Artifacts = arts
 				logf("[media] 取回 %d 份产物", len(arts))
+				if mc.Tool == toolImage && !gifJobQueued(string(raw)) && !upscaled && cookieStr != "" && xsrfToken != "" {
+					wantAutoDelete := (rtCfg().AutoDeleteConversation || temporaryChatEligible()) && !tempChatHolds
+					result.UpscaleID = storeUpscaleTicket(
+						string(raw), cid, rid, rcid,
+						cookieStr, sapisid, xsrfToken, proxyURL, mime, authUser, cookieID, wantAutoDelete)
+				}
 			}
 		}
 		fetchUnrequestedMedia(mc, result, cookieStr, sapisid, xsrfToken, proxyURL, authUser)
@@ -1209,7 +1219,8 @@ func streamGenerateOnce(prompt, latest string, mc ModelConfig, pending []pending
 		//
 		// 开了临时对话却被 49=40 废掉、或因视频/音乐没发临时对话时也删：用户要的是「不留会话」，
 		// 没开 auto_delete 也照删。这里在取回产物之后，删了不影响下载。
-		if (rtCfg().AutoDeleteConversation || temporaryChatEligible()) && !tempChatHolds && cookieStr != "" && xsrfToken != "" {
+		// 若已签发 UpscaleID（策略 A 事后按需拉高清），延后到凭证过期清理时再删会话。
+		if result.UpscaleID == "" && (rtCfg().AutoDeleteConversation || temporaryChatEligible()) && !tempChatHolds && cookieStr != "" && xsrfToken != "" {
 			if cid := extractConversationID(string(raw)); cid != "" {
 				go deleteConversation(cid, cookieStr, sapisid, xsrfToken, proxyURL, authUser)
 			}
